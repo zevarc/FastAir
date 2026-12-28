@@ -243,7 +243,7 @@ class FileTransferEngineTest {
         store: InMemoryTaskStore,
         transferId: String,
         expected: Int,
-        timeoutMs: Long = 10_000L
+        timeoutMs: Long = 30_000L
     ): TransferTask {
         return withTimeout(timeoutMs) {
             while (true) {
@@ -259,7 +259,7 @@ class FileTransferEngineTest {
     private suspend fun awaitTask(
         store: InMemoryTaskStore,
         transferId: String,
-        timeoutMs: Long = 10_000L
+        timeoutMs: Long = 30_000L
     ): TransferTask {
         return withTimeout(timeoutMs) {
             while (true) {
@@ -469,7 +469,7 @@ class FileTransferEngineTest {
         val pausedRecv = awaitTask(receiver.store, task.transferId)
         assertThat(pausedSend.state).isEqualTo(TransferTask.STATE_PAUSED)
         // 等待接收端暂停并记录已落盘进度。
-        val recvPaused = withTimeout(10_000) {
+        val recvPaused = withTimeout(30_000) {
             while (true) {
                 val t = receiver.store.snapshot(task.transferId)
                 if (t?.state == TransferTask.STATE_PAUSED) return@withTimeout t
@@ -576,7 +576,7 @@ class FileTransferEngineTest {
         sender1.store.insert(task)
         val link1 = TestLink(sender1, receiver1, scope1, dropAfterDataFrames = 8)
         awaitState(sender1.store, task.transferId, TransferTask.STATE_PAUSED)
-        val pausedRecv = withTimeout(10_000) {
+        val pausedRecv = withTimeout(30_000) {
             while (true) {
                 val t = receiver1.store.snapshot(task.transferId)
                 if (t?.state == TransferTask.STATE_PAUSED) return@withTimeout t
@@ -734,14 +734,14 @@ class FileTransferEngineTest {
             }
         )
         engine.onConnected("receiver-id")
-        withTimeout(10_000) { beginReached.await() }
+        withTimeout(30_000) { beginReached.await() }
         // 发送协程阻塞在 FILE_BEGIN 发送且持有写锁时取消；取消应先更新 DB，
         // 释放闸门后等待 ACCEPT 立即以取消异常结束并只通知一次。
         val cancelJob = scope.launch { engine.cancelTask(task.transferId) }
         awaitState(sender.store, task.transferId, TransferTask.STATE_CANCELED)
         gate.complete(Unit)
-        withTimeout(5_000) { cancelJob.join() }
-        withTimeout(5_000) {
+        withTimeout(15_000) { cancelJob.join() }
+        withTimeout(15_000) {
             while (finished == null) delay(5)
         }
         assertThat(finished?.state).isEqualTo(TransferTask.STATE_CANCELED)

@@ -67,13 +67,19 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > fastair.jks
           chmod 600 fastair.jks
 
-      - name: Test, lint and build release
+      - name: Unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Lint
+        run: ./gradlew --no-daemon :app:lintDebug
+
+      - name: Build signed release
         env:
           FASTAIR_KEYSTORE_FILE: fastair.jks
           FASTAIR_KEYSTORE_PASSWORD: ${{ secrets.FASTAIR_KEYSTORE_PASSWORD }}
           FASTAIR_KEY_ALIAS: ${{ secrets.FASTAIR_KEY_ALIAS }}
           FASTAIR_KEY_PASSWORD: ${{ secrets.FASTAIR_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleRelease
 
       - name: Prepare release assets
         run: |
