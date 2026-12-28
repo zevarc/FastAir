@@ -1,5 +1,6 @@
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -9,10 +10,10 @@ plugins {
 /**
  * Release signing.
  *
- * CI can inject FASTAIR_* environment variables; locally the values are read
- * directly from KeePassXC only when a release task is requested. Debug builds
- * never touch the vault. Missing credentials fail the release build instead of
- * falling back to the debug key.
+ * CI injects FASTAIR_* environment variables from GitHub Secrets.
+ * Local release builds can use an ignored keystore.properties next to the
+ * project root (storeFile/storePassword/keyAlias/keyPassword).
+ * Debug builds never require signing credentials.
  */
 data class JksSigning(
     val storeFile: File,
@@ -31,32 +32,10 @@ val releaseRequested = requestedTasks.any { t ->
         t == "build"
 }
 
-fun loadSigningFromVault(entry: String): Pair<String, String> {
-    val vault = File("/mnt/data/work/vaults/agent/vault.kdbx")
-    val keyFile = File(System.getProperty("user.home"), ".config/keepassxc/vault.key")
-    if (!vault.isFile) throw GradleException("KeePassXC database not found: $vault")
-    if (!keyFile.isFile) throw GradleException("KeePassXC key file not found: $keyFile")
-    val process = ProcessBuilder(
-        "/usr/bin/keepassxc-cli", "show",
-        "--no-password",
-        "-k", keyFile.absolutePath,
-        "-q",
-        "-a", "Password",
-        "-a", "UserName",
-        vault.absolutePath,
-        entry,
-    ).start()
-    val stdout = process.inputStream.bufferedReader().readText()
-    val stderr = process.errorStream.bufferedReader().readText()
-    val exit = process.waitFor()
-    if (exit != 0) {
-        throw GradleException("keepassxc-cli failed for vault entry '$entry' (exit $exit): ${stderr.trim()}")
-    }
-    val lines = stdout.trimEnd('\n', '\r').split("\n")
-    if (lines.size != 2 || lines[0].isEmpty() || lines[1].isEmpty()) {
-        throw GradleException("Invalid signing fields in vault entry '$entry' (expected Password and UserName)")
-    }
-    return lines[0] to lines[1]
+fun resolveKeystoreFile(path: String?): File {
+    val raw = path?.takeIf { it.isNotBlank() } ?: "fastair.jks"
+    val file = File(raw)
+    return if (file.isAbsolute) file else rootProject.file(raw)
 }
 
 fun loadSigningFromEnv(): JksSigning? {
@@ -69,18 +48,30 @@ fun loadSigningFromEnv(): JksSigning? {
         throw GradleException("Incomplete FASTAIR_* signing environment variables (missing FASTAIR_KEYSTORE_PASSWORD)")
     }
     return JksSigning(
-        rootProject.file(file?.takeIf { it.isNotBlank() } ?: "fastair.jks"),
-        storePassword!!,
+        resolveKeystoreFile(file),
+        storePassword,
         alias?.takeIf { it.isNotBlank() } ?: "fastair",
         keyPassword?.takeIf { it.isNotBlank() } ?: storePassword,
     )
 }
 
-val releaseSigning: JksSigning? = if (!releaseRequested) null else {
-    loadSigningFromEnv() ?: run {
-        val (storePassword, alias) = loadSigningFromVault("jks/fastair.jks")
-        JksSigning(rootProject.file("fastair.jks"), storePassword, alias, storePassword)
+fun loadSigningFromProperties(): JksSigning? {
+    val propsFile = rootProject.file("keystore.properties")
+    if (!propsFile.isFile) return null
+    val props = Properties().apply {
+        propsFile.inputStream().use { load(it) }
     }
+    val storePassword = props.getProperty("storePassword")?.takeIf { it.isNotBlank() } ?: return null
+    return JksSigning(
+        resolveKeystoreFile(props.getProperty("storeFile")),
+        storePassword,
+        props.getProperty("keyAlias")?.takeIf { it.isNotBlank() } ?: "fastair",
+        props.getProperty("keyPassword")?.takeIf { it.isNotBlank() } ?: storePassword,
+    )
+}
+
+val releaseSigning: JksSigning? = if (!releaseRequested) null else {
+    loadSigningFromEnv() ?: loadSigningFromProperties()
 }.also { signing ->
     if (signing != null && !signing.storeFile.isFile) {
         throw GradleException("Keystore file not found: ${signing.storeFile}")
