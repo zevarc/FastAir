@@ -14,15 +14,15 @@ data class Record(@PrimaryKey var id: Long,
                   @ColumnInfo var date: Long,
                   @ColumnInfo var path: String,
                   @ColumnInfo var state: Int = 0,
-                  @ColumnInfo var duration: Long = 0) {
+                  @ColumnInfo var duration: Long = 0,
+                  @ColumnInfo var displayName: String? = null) {
 
     val name: String
         get() {
-            return path.substringAfterLast(File.separator)
+            return displayName?.takeIf { it.isNotBlank() }
+                ?: path.substringAfterLast(File.separator)
         }
 
-
-    fun valid()=0L!=size&&0L!=date
 
     companion object{
         /*文件状态*/
@@ -52,12 +52,15 @@ data class Record(@PrimaryKey var id: Long,
         other as Record
 
         if (id != other.id) return false
+        if (path != other.path) return false
 
         return true
     }
 
     override fun hashCode(): Int {
-        return id.hashCode()
+        var result = id.hashCode()
+        result = 31 * result + path.hashCode()
+        return result
     }
 
     override fun toString(): String {

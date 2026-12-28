@@ -7,6 +7,8 @@ import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import com.mob.lee.fastair.fragment.ContentPickFragment
+import com.mob.lee.fastair.fragment.FilePickFragment
+import com.mob.lee.fastair.model.FileCategory
 import com.mob.lee.fastair.repository.StorageDataSource
 
 class PageAdapter(fragment: Fragment) : FragmentStateAdapter(fragment) {
@@ -14,6 +16,9 @@ class PageAdapter(fragment: Fragment) : FragmentStateAdapter(fragment) {
     override fun getItemCount() = pagers.size
 
     override fun createFragment(position: Int): Fragment {
+        if (pagers.getOrNull(position) is FileCategory) {
+            return FilePickFragment()
+        }
         return ContentPickFragment().apply {
             arguments = Bundle().apply {
                 putInt("position", position)

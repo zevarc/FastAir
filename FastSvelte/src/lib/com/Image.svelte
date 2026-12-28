@@ -22,14 +22,14 @@
 
 <div class="container" on:mouseenter={turnOn} on:mouseleave={turnOff}>
 	<img
-		src="/images{record.path}?id={record.id}&width=128&height=128"
+		src="/images?path={encodeURIComponent(record.path)}&id={record.id}&width=128&height=128"
 		alt={record.name}
 		class={showMenu ? 'operater' : ''}
 	/>
 	{#if showMenu}
 		<div class="items">
 			<div class="item" on:click={preview}><FaExpand /></div>
-			<a class="item" href="/downloads{record.path}" download={record.name}><FaCloudDownloadAlt /></a>
+			<a class="item" href="/downloads?path={encodeURIComponent(record.path)}" download={record.name}><FaCloudDownloadAlt /></a>
 		</div>
 	{/if}
 </div>

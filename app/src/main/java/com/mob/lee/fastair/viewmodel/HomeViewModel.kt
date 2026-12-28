@@ -3,217 +3,364 @@ package com.mob.lee.fastair.viewmodel
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import android.provider.MediaStore
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.mob.lee.fastair.R
 import com.mob.lee.fastair.base.AppFragment
+import com.mob.lee.fastair.io.transfer.TransferTask
 import com.mob.lee.fastair.model.DataWrap
 import com.mob.lee.fastair.model.Record
 import com.mob.lee.fastair.repository.DataBaseDataSource
 import com.mob.lee.fastair.repository.StorageDataSource
+import com.mob.lee.fastair.utils.RecordId
 import com.mob.lee.fastair.utils.dialog
 import com.mob.lee.fastair.utils.errorToast
-import com.mob.lee.fastair.utils.resolveShareUri
+import com.mob.lee.fastair.utils.resolveShareEntry
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 class HomeViewModel : AppViewModel() {
     var isDes = true
-    val recordLiveData = MutableLiveData<List<Record>>()
     val hasSelectedLiveData = MutableLiveData<Boolean>()
-    var position: Int = -1
-    val records = ArrayList<Record>()
-    val selectedRecords = HashSet<Record>()
 
-    val dataSource by lazy {
-        StorageDataSource()
+    /** 选中的记录按 path（Content URI/本地路径）作为唯一键，可跨标签页保留。 */
+    private val selected = LinkedHashMap<String, Record>()
+
+    private val pages = LinkedHashMap<Int, CategoryViewModel>()
+    private var activePage: CategoryViewModel? = null
+
+    private val dataSource by lazy { StorageDataSource() }
+    private val database by lazy { DataBaseDataSource() }
+
+    var deleteLauncher: ActivityResultLauncher<IntentSenderRequest>? = null
+
+    // ---------------------------------------------------------------------
+    // 页面注册与加载
+    // ---------------------------------------------------------------------
+
+    fun registerPage(page: CategoryViewModel) {
+        pages[page.position] = page
     }
-    val database by lazy {
-        DataBaseDataSource()
+
+    fun unregisterPage(page: CategoryViewModel) {
+        if (pages[page.position] === page) {
+            pages.remove(page.position)
+        }
+        if (activePage === page) {
+            activePage = null
+        }
     }
-    var currentChannel: Channel<Record>? = null
 
-    fun parseClip() {
-
+    fun bindActivePage(page: CategoryViewModel) {
+        pages[page.position] = page
+        activePage = page
     }
 
-    fun updateLocation(fragment: AppFragment, location: Int) {
-        position = location
-        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            fragment.mParent?.dialog {
-                setMessage(R.string.no_permission_to_scan)
-                    .setPositiveButton(R.string.turn_on) { _, _ ->
-                        withStoragePermissionROrHigher(
-                            fragment,
-                            Manifest.permission.MANAGE_EXTERNAL_STORAGE
-                        ) {
-                            if(!it) {
-                                fragment.requireContext().errorToast(R.string.no_permission_to_scan)
+    fun selectedPaths(): Set<String> = selected.keys.toSet()
+
+    fun loadPage(page: CategoryViewModel, context: Context?) {
+        page.load(context) { selectedPaths() }
+    }
+
+    fun reloadAll(context: Context?) {
+        dataSource.invalidate()
+        pages.values.forEach { page ->
+            page.load(context) { selectedPaths() }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 权限
+    // ---------------------------------------------------------------------
+
+    private fun requiredPermissions(position: Int): Array<String> = when {
+        Build.VERSION.SDK_INT >= 34 -> when (position) {
+            0 -> arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+            1 -> arrayOf(Manifest.permission.READ_MEDIA_AUDIO)
+            2 -> arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+            else -> emptyArray()
+        }
+
+        Build.VERSION.SDK_INT >= 33 -> when (position) {
+            0 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+            1 -> arrayOf(Manifest.permission.READ_MEDIA_AUDIO)
+            2 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+            else -> emptyArray()
+        }
+
+        Build.VERSION.SDK_INT <= 28 -> arrayOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        )
+
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+
+    private fun grantsMediaAccess(map: Map<String, Boolean>, position: Int): Boolean = when {
+        Build.VERSION.SDK_INT >= 33 -> when (position) {
+            0 -> map[Manifest.permission.READ_MEDIA_IMAGES] == true ||
+                map[Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED] == true
+            1 -> map[Manifest.permission.READ_MEDIA_AUDIO] == true
+            2 -> map[Manifest.permission.READ_MEDIA_VIDEO] == true ||
+                map[Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED] == true
+            else -> true
+        }
+
+        else -> map[Manifest.permission.READ_EXTERNAL_STORAGE] == true
+    }
+
+    private fun hasMediaAccess(context: Context, position: Int): Boolean {
+        val permissions = requiredPermissions(position).associateWith { permission ->
+            PackageManager.PERMISSION_GRANTED == ContextCompat.checkSelfPermission(context, permission)
+        }
+        return grantsMediaAccess(permissions, position)
+    }
+
+    fun requestPagePermissions(fragment: AppFragment, position: Int, onGranted: () -> Unit) {
+        if (position < 0) return
+        val context = fragment.context ?: return
+        if (hasMediaAccess(context, position)) {
+            onGranted()
+            return
+        }
+        val permissions = requiredPermissions(position)
+        withPermissions(
+            fragment,
+            permissions,
+            isGranted = { result -> grantsMediaAccess(result, position) },
+            action = { granted ->
+                if (granted) {
+                    onGranted()
+                } else {
+                    context.errorToast(R.string.no_permission_to_scan)
+                    fragment.mParent?.dialog {
+                        setMessage(R.string.no_permission_to_scan)
+                            .setPositiveButton(R.string.turn_on) { _, _ ->
+                                openSetting(fragment)
                             }
-                        }
-                    }.setNegativeButton(R.string.exit) { _, _ ->
-                        fragment.mParent?.finish()
+                            .setNegativeButton(R.string.cancel, null)
                     }
+                }
             }
-        } else if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
-            fetch(fragment.context)
+        )
+    }
+
+    // ---------------------------------------------------------------------
+    // 选择与页面操作
+    // ---------------------------------------------------------------------
+
+    fun clearSelection() {
+        selected.clear()
+        hasSelectedLiveData.value = false
+        pages.values.forEach { it.applySelection(emptySet()) }
+    }
+
+    fun selectAll() {
+        val page = activePage ?: return
+        val records = page.currentRecords()
+        val allSelected = records.isNotEmpty() && records.all { it.path in selected }
+        if (allSelected) {
+            records.forEach { selected.remove(it.path) }
         } else {
-            withPermission(
-                fragment,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                action = { hasPermission ->
-                    if (hasPermission) {
-                        fetch(fragment.context)
-                    } else {
-                        fragment.requireContext().errorToast(R.string.no_permission_to_scan)
-                        fragment.mParent?.dialog {
-                            setMessage(R.string.no_permission_to_scan)
-                                .setPositiveButton(R.string.turn_on) { _, _ ->
-                                    openSetting(fragment)
-                                }.setNegativeButton(R.string.exit) { _, _ ->
-                                    fragment.mParent?.finish()
-                                }
-                        }
-                    }
-                })
+            records.forEach { selected[it.path] = it }
         }
-    }
-
-    fun fetch(context: Context?) = async(recordLiveData) {
-        currentChannel?.cancel()
-        records.clear()
-
-        val channel = dataSource.fetch(context, viewModelScope, position)
-        currentChannel = channel
-        // Collect the whole folder first, then publish once. Streaming one item at a
-        // time onto the main thread turned scanning a large category into an O(n^2)
-        // series of RecyclerView insertions and caused the UI to hang.
-        for (r in channel) {
-            records.add(r)
-        }
-        currentChannel = null
-        next(records)
-    }
-
-
-    inline fun <D : Comparable<D>> sortBy(crossinline selector: (Record) -> D) =
-        async(recordLiveData) {
-            if (isDes) {
-                records.sortByDescending(selector)
-            } else {
-                records.sortBy(selector)
-            }
-            next(records)
-        }
-
-
-    fun reverse() = async(recordLiveData) {
-        isDes = !isDes
-        records.reverse()
-        next(records)
-    }
-
-    fun delete(context: Context?) = async(recordLiveData) {
-        val checkedRecords = checkedRecords()
-        for (r in checkedRecords) {
-            val removed = dataSource.delete(context, r)
-            if (removed) {
-                records.remove(r)
-            }
-        }
-        update()
-    }
-
-    fun update() = async(recordLiveData) {
-        next(records)
-    }
-
-    fun selectAll() = async(recordLiveData) {
-        val hasChecked = checkedRecords().isNotEmpty()
-        hasSelectedLiveData.value = !hasChecked
-        records.forEach {
-            it.state = if (hasChecked) {
-                selectedRecords.remove(it)
-                Record.STATE_ORIGIN
-            } else {
-                selectedRecords.add(it)
-                Record.STATE_CHECK
-            }
-        }
-        next(records)
+        hasSelectedLiveData.value = selected.isNotEmpty()
+        page.applySelection(selectedPaths())
     }
 
     fun toggleState(record: Record) {
-        record.state = if (Record.STATE_CHECK == record.state) {
-            selectedRecords.remove(record)
-            Record.STATE_ORIGIN
+        val key = record.path
+        if (selected.remove(key) != null) {
+            record.state = Record.STATE_ORIGIN
         } else {
-            selectedRecords.add(record)
-            Record.STATE_CHECK
+            selected[key] = record
+            record.state = Record.STATE_CHECK
         }
-        hasSelectedLiveData.value = selectedRecords.isNotEmpty()
+        hasSelectedLiveData.value = selected.isNotEmpty()
+        pages.values.forEach { it.applySelection(selectedPaths()) }
     }
 
-    fun checkedRecords(): Set<Record> {
-        return selectedRecords
+    fun checkedRecords(): Set<Record> = LinkedHashSet(selected.values)
+
+    fun reverse() {
+        isDes = !isDes
+        activePage?.reverse()
+    }
+
+    private fun <D : Comparable<D>> sortActive(selector: (Record) -> D) {
+        activePage?.sortBy(selector, isDes)
     }
 
     fun sortByName() {
-        sortBy { it.name }
+        sortActive { it.name }
     }
 
     fun sortBySize() {
-        sortBy { it.size }
+        sortActive { it.size }
     }
 
     fun sortByDate() {
-        sortBy { it.date }
+        sortActive { it.date }
+    }
+
+    fun delete(context: Context?) {
+        val ctx = context ?: return
+        val checkedRecords = checkedRecords().toList()
+        if (checkedRecords.isEmpty()) return
+        val uriList = checkedRecords.mapNotNull { record ->
+            val uri = try { Uri.parse(record.path) } catch (e: Exception) { null }
+            uri?.takeIf { "content" == it.scheme }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && uriList.isNotEmpty()) {
+            val launcher = deleteLauncher
+            if (null != launcher) {
+                try {
+                    val pending = MediaStore.createDeleteRequest(ctx.contentResolver, uriList)
+                    launcher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                return
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = ArrayList<Record>()
+            checkedRecords.forEach { record ->
+                if (dataSource.delete(ctx, record)) {
+                    deleted.add(record)
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (deleted.isNotEmpty()) {
+                    dataSource.invalidate()
+                    deleted.forEach { selected.remove(it.path) }
+                    pages.values.forEach { it.removeRecords(deleted) }
+                    hasSelectedLiveData.value = selected.isNotEmpty()
+                }
+            }
+        }
     }
 
     fun write(context: Context?) = asyncWithWrap<String> {
-        database.recordDao(context) {
-            val list = this@HomeViewModel.checkedRecords()
-            list.forEach {
-                it.state = Record.STATE_WAIT
+        val result = database.withDatabase(context) { db ->
+            val recordDao = db.recordDao()
+            val taskDao = db.transferTaskDao()
+            val list = checkedRecords().toList()
+            val now = System.currentTimeMillis()
+            list.forEachIndexed { index, record ->
+                record.state = Record.STATE_WAIT
+                recordDao.insert(record)
+                taskDao.deletePendingConfirmForRecord(record.id)
+                taskDao.insert(
+                    TransferTask(
+                        transferId = UUID.randomUUID().toString(),
+                        recordId = record.id,
+                        direction = TransferTask.DIRECTION_SEND,
+                        peerId = "",
+                        sourcePath = record.path,
+                        fileName = record.name,
+                        size = record.size,
+                        state = TransferTask.STATE_PENDING_CONFIRM,
+                        createdAt = now + index,
+                        updatedAt = now + index
+                    )
+                )
             }
-            insert(list)
-            selectedRecords.forEach { it.state = Record.STATE_ORIGIN }
-            selectedRecords.clear()
             DataWrap.success("")
         }
+        if (result.isSuccess()) {
+            clearSelection()
+        }
+        result
     }
+
+    // ---------------------------------------------------------------------
+    // 分享 / SAF 选择文件
+    // ---------------------------------------------------------------------
 
     fun parseSharedIntent(context: Context?, intent: Intent): LiveData<DataWrap<Int>> =
         asyncWithWrap {
-            val records = collectSharedRecords(context, intent)
-            database.recordDao(context) {
-                insert(records)
-                DataWrap.success(records.size)
-            }
+            insertPendingUris(context, shareUris(intent))
         }
 
-    /**
-     * Turn an incoming ACTION_SEND / ACTION_SEND_MULTIPLE intent into pending
-     * transfer records. File managers attach files through EXTRA_STREAM while
-     * some sources only set the ClipData, so both are read.
-     */
-    private suspend fun collectSharedRecords(context: Context?, intent: Intent): List<Record> =
+    fun addPickedUris(context: Context?, uris: List<Uri>): LiveData<DataWrap<Int>> =
+        asyncWithWrap {
+            val resolved = uris.mapNotNull { uri ->
+                try {
+                    context?.contentResolver?.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (e: Exception) {
+                }
+                uri
+            }
+            insertPendingUris(context, resolved)
+        }
+
+    private suspend fun insertPendingUris(context: Context?, uris: List<Uri>): DataWrap<Int> {
+        val records = collectSharedRecords(context, uris)
+        if (records.isEmpty()) return DataWrap.error("no file")
+        return database.withDatabase(context) { db ->
+            val recordDao = db.recordDao()
+            val taskDao = db.transferTaskDao()
+            val now = System.currentTimeMillis()
+            records.forEachIndexed { index, record ->
+                recordDao.insert(record)
+                taskDao.insert(
+                    TransferTask(
+                        transferId = UUID.randomUUID().toString(),
+                        recordId = record.id,
+                        direction = TransferTask.DIRECTION_SEND,
+                        peerId = "",
+                        sourcePath = record.path,
+                        fileName = record.name,
+                        size = record.size,
+                        state = TransferTask.STATE_PENDING_CONFIRM,
+                        createdAt = now + index,
+                        updatedAt = now + index
+                    )
+                )
+            }
+            DataWrap.success(records.size)
+        }
+    }
+
+    private suspend fun collectSharedRecords(context: Context?, uris: List<Uri>): List<Record> =
         withContext(Dispatchers.IO) {
-            if (null == context) return@withContext emptyList<Record>()
-            shareUris(intent).mapNotNull { uri ->
-                val file = context.resolveShareUri(uri) ?: return@mapNotNull null
+            val ctx = context ?: return@withContext emptyList<Record>()
+            if (uris.isEmpty()) return@withContext emptyList<Record>()
+            val entries = coroutineScope {
+                uris.map { uri -> async { ctx.resolveShareEntry(uri) } }.awaitAll().filterNotNull()
+            }
+            entries.map { entry ->
                 Record(
-                    System.currentTimeMillis(),
-                    file.length(),
-                    file.lastModified(),
-                    file.absolutePath,
-                    Record.STATE_WAIT
+                    RecordId.next(),
+                    entry.size,
+                    entry.date,
+                    entry.path,
+                    Record.STATE_WAIT,
+                    displayName = entry.name
                 )
             }
         }

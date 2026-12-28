@@ -17,7 +17,7 @@ import com.mob.lee.fastair.service.BinderImpl
 import com.mob.lee.fastair.service.HostService
 
 class HostFragment() : AppFragment(), ServiceConnection {
-    val port = 9527
+    val port = HostService.DEFAULT_PORT
     var mHostService: HostService? = null
 
     override val layout: Int = R.layout.fragment_host

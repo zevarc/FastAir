@@ -21,6 +21,8 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.mob.lee.fastair.R
 import com.mob.lee.fastair.base.AppFragment
+import com.mob.lee.fastair.base.ConnectionCoordinator
+import com.mob.lee.fastair.base.SessionSpec
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -36,12 +38,12 @@ class DeviceViewModel : AppViewModel() {
     val connectState by lazy { MutableLiveData<Boolean>() }
     val p2pState by lazy { MutableLiveData(P2pState.IDLE) }
     val connectError by lazy { MutableLiveData<Int?>() }
-    val action by lazy { MutableLiveData<Pair<Int, Int>>() }
     val p2pInfo by lazy { MutableLiveData<WifiP2pInfo?>() }
     val device by lazy { MutableLiveData<WifiP2pDevice?>() }
     val devices by lazy { MutableLiveData<Collection<WifiP2pDevice>>() }
 
     internal var manager: WifiP2pManager? = null
+    private var appContext: Context? = null
 
     private val receiver by lazy {
         object : BroadcastReceiver() {
@@ -66,15 +68,23 @@ class DeviceViewModel : AppViewModel() {
 
                     WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
                         val info = intent.parcelableExtra<WifiP2pInfo>(WifiP2pManager.EXTRA_WIFI_P2P_INFO)
+                        val wasFormed = connectState.value == true
                         if (info?.groupFormed == true) {
                             p2pInfo.value = info
                             connectState.value = true
                             // The group exists; the timeout no longer applies.
                             clearConnectTimeout()
                             setP2pState(P2pState.CONNECTED)
+                            sessionSpec()?.let { spec ->
+                                appContext?.let { ConnectionCoordinator.onGroupFormed(it, spec) }
+                            }
                         } else {
                             p2pInfo.value = null
                             connectState.value = false
+                            if (wasFormed) {
+                                // The group is gone; stop services and reconnect loops.
+                                ConnectionCoordinator.onGroupLost(appContext)
+                            }
                             // A not-yet-formed group also reports false while the
                             // negotiation is still running, so this is not a
                             // failure. Only the timeout decides that.
@@ -123,6 +133,7 @@ class DeviceViewModel : AppViewModel() {
     private var pendingRetry: Job? = null
 
     fun init(activity: FragmentActivity) {
+        appContext = activity.applicationContext
         if (hasPermission(activity)) {
             manager = ContextCompat.getSystemService(activity, WifiP2pManager::class.java)
 
@@ -264,6 +275,7 @@ class DeviceViewModel : AppViewModel() {
 
     fun disconnect(actionListener: WifiP2pManager.ActionListener?) {
         clearConnectTimeout()
+        ConnectionCoordinator.onGroupLost(appContext)
         manager?.removeGroup(channel, actionListener)
         manager?.cancelConnect(channel, actionListener)
         connectState.value = false
@@ -291,23 +303,22 @@ class DeviceViewModel : AppViewModel() {
 
     fun isConnected() = device.value?.status==WifiP2pDevice.CONNECTED
 
-    fun bundle(): Bundle {
-        val info = p2pInfo.value
-        val host = info?.groupOwnerAddress?.hostAddress
-        val groupOwner = info?.isGroupOwner ?: false
-        val bundle = Bundle()
-        bundle.putString(HOST, host)
-        bundle.putBoolean(GROUP_OWNER, groupOwner)
-        Log.d(TAG, "bundle host = $host, groupwoner = $groupOwner")
-        return bundle
+    /** 将当前组网信息解析为严格校验过的连接参数；组未形成或客户端缺 host 返回 null。 */
+    fun sessionSpec(): SessionSpec? {
+        val info = p2pInfo.value ?: return null
+        return specOf(info)
     }
 
-    fun <T> startService(context: Context,service:Class<T>){
-        Intent(context,service).apply {
-            putExtras(bundle())
-            context.startService(this)
-        }
+    private fun specOf(info: WifiP2pInfo?): SessionSpec? {
+        if (null == info) return null
+        val result = SessionSpec.parse(
+            info.groupOwnerAddress?.hostAddress,
+            info.isGroupOwner,
+            info.groupFormed
+        )
+        return (result as? SessionSpec.Result.Ready)?.spec
     }
+
     @SuppressLint("MissingPermission")
     @TargetApi(Build.VERSION_CODES.Q)
     private fun requestInfo(channel: WifiP2pManager.Channel) {
@@ -373,12 +384,6 @@ class DeviceViewModel : AppViewModel() {
         val TAG = "DeviceViewModel"
 
         @JvmStatic
-        val HOST = "host"
-
-        @JvmStatic
-        val GROUP_OWNER = "groupOwner"
-
-        @JvmStatic
         val RETRY_TIMES = 3
 
         /**
@@ -393,10 +398,5 @@ class DeviceViewModel : AppViewModel() {
 
         /** Give up restarting a scan that keeps stopping. */
         const val MAX_RESTART = 20
-
-        fun unBundle(bundle: Bundle?): Pair<String?, Boolean> {
-            bundle ?: return null to false
-            return (bundle.getString(HOST, null) to bundle.getBoolean(GROUP_OWNER, false)).apply { Log.d(TAG, "unbundle host = $first,group_owner = $second") }
-        }
     }
 }

@@ -4,14 +4,7 @@
 	let categories = [
 		'图片',
 		'音乐',
-		'视频',
-		'Word文件',
-		'Excel文件',
-		'PowerPoint文件',
-		'PDF文件',
-		'文本文件',
-		'安装包',
-		'压缩包'
+		'视频'
 	];
 
 	let current = 0;

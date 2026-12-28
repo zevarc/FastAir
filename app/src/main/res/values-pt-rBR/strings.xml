@@ -49,6 +49,7 @@
     <string name="select_nothing">Nenhum arquivo selecionado, o que você quer excluir?</string>
     <string name="discover_error">Ou o Wi-Fi está desligado ou o dispositivo não tem suporte às conexões via Wi-Fi Direto</string>
     <string name="disconnected">A conexão falhou</string>
+    <string name="connection_incompatible">Conexão incompatível, atualize os dois dispositivos</string>
     <string name="disconnect_info">O dispositivo está conectado, se você desconectar, precisará reconectar outra vez para poder transferir arquivos e conversar</string>
     <string name="discover_help">1. O App precisa conectar-se aos dispositivos para funcionar. Por favor, certifique-se de que o dispositivo ao qual você quer conectar-se tenha o App aberto e funcionando \n2. Quando o ícone e o nome do celular aparecerem no App, clique nele para completar o emparelhamento \n3 Se você precisar encerrar a conexão, clique no botão desconectar no menu na tela inicial</string>
     <string name="detect_unfinished_task">Alguns arquivos não foram enviados, você quer tentar enviá-los outra vez?</string>
@@ -61,6 +62,8 @@
     <string name="copy_content">Copiar ao Clipboard</string>
     <string name="turn_on">Ligar</string>
     <string name="retry">Tente novamente</string>
+    <string name="retry_queued">Transferência adicionada à fila de nova tentativa</string>
+    <string name="retry_unavailable">Este registro não pode ser repetido</string>
     <string name="cancel">Cancelar</string>
     <string name="loading">Carregando&#8230;</string>
     <string name="toggle_open">Configurar</string>
@@ -122,4 +125,8 @@
     <string name="device_status_failed">Fracassado</string>
     <string name="device_status_invaited">Convidamos</string>
     <string name="device_status_unavailable">indisponível</string>
+    <string name="pick_file">Escolher arquivos</string>
+    <string name="default_download_dir">Downloads/FastAir (padrão)</string>
+    <string name="category_file">Outros arquivos</string>
+    <string name="pick_file_hint">Escolha documentos, arquivos compactados, APKs ou qualquer outro arquivo para enviar</string>
 </resources>

@@ -22,7 +22,7 @@ object DisplayManager {
             }
         }
 
-    fun show(view: ImageView, path: String) {
+    fun show(view: ImageView, path: String, label: String = path) {
         mCache.get(path)?.let {
             view.setImageBitmap(it)
             return
@@ -38,7 +38,7 @@ object DisplayManager {
             val safeSize = if (size.width > 0 && size.height > 0) size else Size(128, 128)
             val p = view.tag as String
             val bitmap = try {
-                Decoder.decode(activity, p, safeSize)
+                Decoder.decode(activity, p, label, safeSize)
             } catch (e: Exception) {
                 null
             }

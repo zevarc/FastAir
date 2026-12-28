@@ -1,6 +1,9 @@
 package com.mob.lee.fastair.adapter
 
+import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
+import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.widget.EditText
 import android.widget.ImageView
@@ -17,7 +20,11 @@ import java.io.File
 
 typealias History = Pair<Record, State>
 
-class RecordAdapter(val action: (Record) -> Unit) : AppListAdapter<History>(R.layout.item_history) {
+class RecordAdapter(
+    val action: (Record) -> Unit,
+    val onCancel: ((Record) -> Unit)? = null,
+    val onRetry: ((Record) -> Unit)? = null
+) : AppListAdapter<History>(R.layout.item_history) {
     override fun onBindViewHolder(holder: AppViewHolder, position: Int, data: History) {
 
         val preview = holder.view<ImageView>(R.id.item_history_preview)
@@ -53,7 +60,7 @@ class RecordAdapter(val action: (Record) -> Unit) : AppListAdapter<History>(R.la
         }
 
         preview.let {
-            DisplayManager.show( it,record.path)
+            DisplayManager.show(it, record.path, record.name)
         }
 
         holder.itemView.setOnClickListener {
@@ -62,20 +69,42 @@ class RecordAdapter(val action: (Record) -> Unit) : AppListAdapter<History>(R.la
             }
         }
         holder.itemView.setOnLongClickListener {
-            if (state is SuccessState) {
-                holder.itemView.context.dialog {
-                    setTitle(R.string.file_operation)
+            val context = holder.itemView.context
+            when {
+                state is SuccessState -> {
+                    context.dialog {
+                        setTitle(R.string.file_operation)
                             .setItems(R.array.array_file_operation) { _, which ->
                                 when (which) {
                                     0 -> fileDetail(it.context, record.path)
-
                                     1 -> rename(it.context, position, record)
                                 }
                             }
+                    }
+                    true
                 }
-                true
-            } else {
-                false
+
+                state is FailedState && null != onRetry -> {
+                    context.dialog {
+                        setTitle(record.name)
+                        setItems(arrayOf(context.getString(R.string.retry))) { _, _ ->
+                            onRetry?.invoke(record)
+                        }
+                    }
+                    true
+                }
+
+                null != onCancel -> {
+                    context.dialog {
+                        setTitle(record.name)
+                        setItems(arrayOf(context.getString(R.string.cancel))) { _, _ ->
+                            onCancel?.invoke(record)
+                        }
+                    }
+                    true
+                }
+
+                else -> false
             }
         }
     }
@@ -98,22 +127,41 @@ class RecordAdapter(val action: (Record) -> Unit) : AppListAdapter<History>(R.la
                     .setPositiveButton(R.string.file_rename) { dialog, which ->
                         val input = et.text.toString()
                         val origin = File(path)
-                        val target = File("${origin.parent}${File.separator}${input}.${origin.extension}")
-                        if (File(path).renameTo(target)) {
-                            val rec = record.copy(path = target.absolutePath)
-                            update(pos, rec to SuccessState(rec))
-                            action(rec)
+                        val newName = if (origin.extension.isEmpty()) input else "$input.${origin.extension}"
+                        if (path.startsWith("content://")) {
+                            val values = ContentValues().apply {
+                                put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
+                            }
+                            try {
+                                val updated = context.contentResolver.update(
+                                    Uri.parse(path), values, null, null
+                                )
+                                if (updated > 0) {
+                                    val rec = record.copy(displayName = newName)
+                                    update(pos, rec to SuccessState(rec))
+                                    action(rec)
+                                }
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        } else {
+                            val target = File("${origin.parent}${File.separator}${input}.${origin.extension}")
+                            if (File(path).renameTo(target)) {
+                                val rec = record.copy(path = target.absolutePath, displayName = target.name)
+                                update(pos, rec to SuccessState(rec))
+                                action(rec)
+                            }
                         }
                     }
         }
     }
 
-    fun update(record: Record,state:State) {
-        val index = itemCount - 1
-        if(state is StartRecordState) {
+    fun update(record: Record, state: State) {
+        val index = originData.indexOfFirst { it.first.id == record.id }
+        if (index < 0) {
             add(record to state)
-        }else{
-            update(index,record to state)
+        } else {
+            update(index, record to state)
         }
     }
 }

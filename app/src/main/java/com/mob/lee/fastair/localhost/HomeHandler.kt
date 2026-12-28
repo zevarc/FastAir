@@ -17,7 +17,7 @@ class HomeHandler(val context: Context) : Handler {
             return ResourceResponse({ context.assets.open("index.html") }, HTML)
         }
         if(name.contains("favicon.ico")){
-            return ResourceResponse({ context.assets.open("favicon.png") }, PNG)
+            return ResourceResponse({ context.assets.open("favicon.webp") }, WEBP)
         }else if(name=="chat"){
             return ResourceResponse({ context.assets.open("chat/index.html") }, HTML)
         }else if(name=="upload"){
@@ -30,6 +30,7 @@ class HomeHandler(val context: Context) : Handler {
             "png" -> PNG
             "jpeg" -> JPEG
             "svg" -> SVG
+            "webp" -> WEBP
             else -> HTML
         }
         Log.d(TAG, "Open file at ${name},with extension ${ext}")

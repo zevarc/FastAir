@@ -18,8 +18,8 @@ class ShareUriResolutionTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun sharedFile(name: String, content: String): File {
-        val dir = File(context.externalCacheDir, "share-source").apply { mkdirs() }
+    private fun sharedFile(dirName: String, name: String, content: String): File {
+        val dir = File(context.externalCacheDir, dirName).apply { mkdirs() }
         return File(dir, name).apply { writeText(content) }
     }
 
@@ -31,37 +31,38 @@ class ShareUriResolutionTest {
 
     @Test
     fun providerUriHasNoFilePath() {
-        val uri = fileProviderUri(sharedFile("provider.txt", "content"))
+        val uri = fileProviderUri(sharedFile("share-source", "provider.txt", "content"))
         assertNull(context.urlToPath(uri))
     }
 
     @Test
-    fun providerUriIsCopiedIntoCacheWithSameContent() {
-        val source = sharedFile("provider.txt", "hello share")
-        val resolved = context.resolveShareUri(fileProviderUri(source))
-
-        assertNotNull(resolved)
-        assertEquals("hello share", resolved!!.readText())
-        assertTrue(resolved.absolutePath.startsWith(context.cacheDir.absolutePath))
+    fun providerUriIsUsedDirectlyAsContentSource() {
+        val source = sharedFile("share-source", "provider.txt", "hello share")
+        val entry = context.resolveShareEntry(fileProviderUri(source))
+        assertNotNull(entry)
+        assertTrue(entry!!.path.startsWith("content://"))
+        assertEquals("provider.txt", entry.name)
+        assertEquals("hello share".length.toLong(), entry.size)
     }
 
     @Test
-    fun repeatedSharesOfSameNameDoNotOverwrite() {
-        val first = context.resolveShareUri(fileProviderUri(sharedFile("dup.txt", "first")))
-        val second = context.resolveShareUri(fileProviderUri(sharedFile("dup.txt", "second")))
-
-        assertNotNull(first)
-        assertNotNull(second)
-        assertTrue(first!!.absolutePath != second!!.absolutePath)
-        assertEquals("first", first.readText())
-        assertEquals("second", second.readText())
+    fun repeatedNamesInDifferentDirsKeepDistinctUris() {
+        val first = sharedFile("share-source-a", "dup.txt", "first")
+        val second = sharedFile("share-source-b", "dup.txt", "second")
+        val firstEntry = context.resolveShareEntry(fileProviderUri(first))
+        val secondEntry = context.resolveShareEntry(fileProviderUri(second))
+        assertNotNull(firstEntry)
+        assertNotNull(secondEntry)
+        assertTrue(firstEntry!!.path != secondEntry!!.path)
+        assertEquals("dup.txt", firstEntry.name)
+        assertEquals("dup.txt", secondEntry.name)
     }
 
     @Test
     fun unresolvableUriYieldsNull() {
-        val uri = fileProviderUri(sharedFile("gone.txt", "content"))
-        sharedFile("gone.txt", "content").delete()
-
-        assertNull(context.resolveShareUri(uri))
+        val source = sharedFile("share-source", "gone.txt", "content")
+        val uri = fileProviderUri(source)
+        source.delete()
+        assertNull(context.resolveShareEntry(uri))
     }
 }

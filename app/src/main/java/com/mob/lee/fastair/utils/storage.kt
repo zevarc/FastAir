@@ -13,20 +13,9 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
-import androidx.preference.PreferenceManager
 import com.mob.lee.fastair.R
 import java.io.File
 import java.io.FileOutputStream
-
-fun Context.getPaths(file: File?): List<File> {
-    if (Environment.MEDIA_MOUNTED == Environment.getExternalStorageState()) {
-        val path=file?: Environment.getExternalStorageDirectory()
-        return path.listFiles { dir, name ->
-            dir.isDirectory && !name.startsWith(".")
-        }?.sortedBy {it.name.lowercase() } ?: emptyList()
-    }
-    return emptyList()
-}
 
 fun Context.urlToPath(uri: Uri):String?{
     if (DocumentsContract.isDocumentUri(this, uri)) {
@@ -71,7 +60,7 @@ fun Context.urlToPath(uri: Uri):String?{
 }
 
 fun Context.updateStorage(path: String?) {
-    path ?: return
+    if (path.isNullOrBlank() || path.startsWith("content://")) return
     MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
 }
 
@@ -87,16 +76,45 @@ private const val SHARE_DIR = "shared"
  * The returned file may live in the cache, so it is a temporary copy and can be
  * cleared by the system under storage pressure.
  */
-fun Context.resolveShareUri(uri: Uri): File? {
+data class ShareEntry(
+    val path: String,
+    val name: String,
+    val size: Long,
+    val date: Long
+)
+
+/**
+ * 快速解析分享 URI：
+ * 1. 能直接映射到可读文件路径时优先使用真实路径；
+ * 2. content:// 直接作为传输源（只查元数据，不复制内容）；
+ * 3. 只有 provider 不报告大小时才回退复制到缓存。
+ */
+fun Context.resolveShareEntry(uri: Uri): ShareEntry? {
     urlToPath(uri)?.let { path ->
         val file = File(path)
-        if (file.canRead()) return file
+        if (file.isFile && file.canRead()) {
+            return ShareEntry(file.absolutePath, file.name, file.length(), file.lastModified())
+        }
     }
-    return copyToCache(uri)
+    if ("content" == uri.scheme) {
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: Exception) {
+            // Provider may not offer persistable permission; activity grant is enough for now.
+        }
+        val size = contentUriSize(uri)
+        if (size != null && size >= 0L && canReadContentUri(uri)) {
+            val name = contentUriDisplayName(uri) ?: "shared_${System.currentTimeMillis()}"
+            val date = contentUriLastModified(uri).takeIf { it > 0L } ?: System.currentTimeMillis()
+            return ShareEntry(uri.toString(), name, size, date)
+        }
+    }
+    val copied = copyToCache(uri) ?: return null
+    return ShareEntry(copied.absolutePath, copied.name, copied.length(), copied.lastModified())
 }
 
 private fun Context.copyToCache(uri: Uri): File? {
-    val name = contentResolver.displayName(uri) ?: "shared_${System.currentTimeMillis()}"
+    val name = contentUriDisplayName(uri) ?: "shared_${System.currentTimeMillis()}"
     val dir = File(cacheDir, SHARE_DIR)
     if (!dir.exists() && !dir.mkdirs()) return null
     val target = File(dir, name).uniqueFile()
@@ -138,70 +156,32 @@ private fun File.uniqueFile(): File {
     return candidate
 }
 
-private fun ContentResolver.displayName(uri: Uri): String? {
-    val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME)
-    try {
-        query(uri, projection, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
-                if (index >= 0) {
-                    cursor.getString(index)?.let { return it }
-                }
-            }
-        }
-    } catch (e: Exception) {
-        e.printStackTrace()
-    }
-    return uri.lastPathSegment
-}
-
 fun Context.openFile(file: String) {
     val intent = Intent(Intent.ACTION_VIEW)
-    intent.data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+    if (file.startsWith("content://")) {
+        intent.data = Uri.parse(file)
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val uri = FileProvider.getUriForFile(
-                this,
-                "${this.getPackageName()}.FileProvider",
-                File(file))
-        this.grantUriPermission(this.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        uri
     } else {
-        Uri.fromFile(File(file))
+        intent.data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val uri = FileProvider.getUriForFile(
+                    this,
+                    "${this.getPackageName()}.FileProvider",
+                    File(file))
+            this.grantUriPermission(this.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            uri
+        } else {
+            Uri.fromFile(File(file))
+        }
     }
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         this.startActivity(intent)
     } catch (e: ActivityNotFoundException) {
         errorToast(R.string.no_application_find)
+    } catch (e: SecurityException) {
+        errorToast(R.string.no_application_find)
     }
-}
-
-fun Context.createFile(name: String): File {
-    val path = readDownloadPath()
-    var file = File(path, name)
-    val key = resources.getString(R.string.key_default_rewrite)
-    val overrite = PreferenceManager.getDefaultSharedPreferences(this).getBoolean(key, true)
-    if (file.exists() && !overrite) {
-        var i = 0
-        val tempName = file.nameWithoutExtension
-        val suf = file.extension
-        while (file.exists()) {
-            file = File(path, "$tempName($i).$suf")
-            i++
-        }
-    }
-    return file
-}
-
-fun Context.readDownloadPath(): String {
-    val key = resources.getString(R.string.key_default_download)
-    return PreferenceManager.getDefaultSharedPreferences(this).getString(key, Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath)
-            ?: ""
-}
-
-fun Context.writeDownloadPath(path: String) {
-    val infos = getSharedPreferences("infos", Context.MODE_PRIVATE)
-    infos.edit().putString("downloadPath", path).apply()
 }
 
 fun getDataColumn(

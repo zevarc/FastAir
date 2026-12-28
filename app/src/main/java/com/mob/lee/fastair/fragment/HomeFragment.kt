@@ -1,12 +1,14 @@
 package com.mob.lee.fastair.fragment
 
-import android.content.Intent
+import android.app.Activity
 import android.content.res.ColorStateList
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.appcompat.widget.PopupMenu
@@ -23,7 +25,6 @@ import com.mob.lee.fastair.R
 import com.mob.lee.fastair.adapter.DeleteAdapter
 import com.mob.lee.fastair.adapter.PageAdapter
 import com.mob.lee.fastair.base.AppFragment
-import com.mob.lee.fastair.service.FileService
 import com.mob.lee.fastair.utils.dialog
 import com.mob.lee.fastair.utils.errorToast
 import com.mob.lee.fastair.utils.successToast
@@ -47,12 +48,20 @@ class HomeFragment : AppFragment(), NavigationView.OnNavigationItemSelectedListe
         activityViewModel<HomeViewModel>()
     }
 
+    private lateinit var deleteLauncher: ActivityResultLauncher<IntentSenderRequest>
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 30) {
-            mViewModel.registerActivityResult(this)
+        mViewModel.registerPermissions(this)
+        deleteLauncher = registerForActivityResult(
+            ActivityResultContracts.StartIntentSenderForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                mViewModel.clearSelection()
+                mViewModel.reloadAll(requireContext())
+            }
         }
-        mViewModel.registerPermission(this)
+        mViewModel.deleteLauncher = deleteLauncher
     }
 
     override fun setting() {
@@ -152,11 +161,8 @@ class HomeFragment : AppFragment(), NavigationView.OnNavigationItemSelectedListe
                 setView(rv)
                     .setPositiveButton(R.string.delete) { _, _ ->
                         mViewModel.delete(mParent)
-                        mViewModel.update()
                     }
-                    .setNegativeButton(R.string.cancel) { _, _ ->
-                        mViewModel.update()
-                    }
+                    .setNegativeButton(R.string.cancel, null)
             }
         }
 
@@ -185,8 +191,6 @@ class HomeFragment : AppFragment(), NavigationView.OnNavigationItemSelectedListe
                     mParent?.dialog {
                         setMessage(R.string.disconnect_info)
                             .setPositiveButton(R.string.disconnect_now) { _, _ ->
-                                val intent = Intent(context, FileService::class.java)
-                                mParent?.stopService(intent)
                                 mDeviceViewModel.disconnect(null)
                             }
                             .setNegativeButton(R.string.cancel, null)
@@ -209,7 +213,6 @@ class HomeFragment : AppFragment(), NavigationView.OnNavigationItemSelectedListe
                 this,
                 R.id.chatFragment
             ) {
-                putAll(mDeviceViewModel.bundle())
                 putInt("target", R.id.chatFragment)
             }
 

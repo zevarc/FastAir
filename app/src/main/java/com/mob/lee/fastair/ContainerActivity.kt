@@ -6,7 +6,10 @@ import android.util.Log
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.navigation.findNavController
+import com.mob.lee.fastair.base.ConnectionEvents
+import com.mob.lee.fastair.base.SharePreparation
 import com.mob.lee.fastair.utils.errorToast
+import com.mob.lee.fastair.utils.successToast
 import com.mob.lee.fastair.viewmodel.DeviceViewModel
 import com.mob.lee.fastair.viewmodel.HomeViewModel
 import com.mob.lee.fastair.viewmodel.P2pState
@@ -25,6 +28,18 @@ class ContainerActivity : AppCompatActivity() {
         setContentView(R.layout.activity)
 
         handleIntent(intent)
+        ConnectionEvents.error.observe(this) { res ->
+            if (null != res) {
+                errorToast(res)
+                ConnectionEvents.consume()
+            }
+        }
+        ConnectionEvents.message.observe(this) { res ->
+            if (null != res) {
+                successToast(res)
+                ConnectionEvents.consumeMessage()
+            }
+        }
 
         val viewModel: DeviceViewModel by viewModels()
         viewModel.run {
@@ -55,9 +70,20 @@ class ContainerActivity : AppCompatActivity() {
             return
         }
         val v: HomeViewModel by viewModels()
-        v.parseSharedIntent(this, intent).observe(this) {
-            if (it.data ?: 0 > 0) {
-                mNavController.navigate(R.id.beforeFragment)
+        SharePreparation.start()
+        window.decorView.post {
+            if (mNavController.currentDestination?.id != R.id.beforeFragment) {
+                try {
+                    mNavController.navigate(R.id.beforeFragment)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to open pending list", e)
+                }
+            }
+        }
+        v.parseSharedIntent(this, intent).observe(this) { data ->
+            SharePreparation.finish()
+            if ((data?.data ?: 0) > 0) {
+                SharePreparation.notifyTasksChanged()
             } else {
                 errorToast(R.string.no_file_to_send)
             }

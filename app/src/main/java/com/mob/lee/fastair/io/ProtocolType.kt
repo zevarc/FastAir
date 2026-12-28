@@ -41,5 +41,35 @@ class ProtocolType {
         /*心跳，用于探测对端存活*/
         @JvmStatic
         val HEARTBEAT: Byte = 0x81.toByte()
+
+        /*握手：协议版本、服务类型、设备标识*/
+        @JvmStatic
+        val HELLO: Byte = 0x82.toByte()
+
+        /*握手拒绝：对端忙/不兼容*/
+        @JvmStatic
+        val HELLO_REJECT: Byte = 0x83.toByte()
+
+        /*文件传输协议 v2 控制帧*/
+        @JvmStatic
+        val FILE_BEGIN: Byte = 0x84.toByte()
+
+        @JvmStatic
+        val FILE_ACCEPT: Byte = 0x85.toByte()
+
+        @JvmStatic
+        val FILE_DATA: Byte = 0x86.toByte()
+
+        @JvmStatic
+        val FILE_END: Byte = 0x87.toByte()
+
+        @JvmStatic
+        val FILE_DONE: Byte = 0x88.toByte()
+
+        @JvmStatic
+        val FILE_ERROR: Byte = 0x89.toByte()
+
+        @JvmStatic
+        val FILE_CANCEL: Byte = 0x8A.toByte()
     }
 }

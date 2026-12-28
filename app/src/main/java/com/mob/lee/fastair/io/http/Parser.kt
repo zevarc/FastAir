@@ -130,25 +130,17 @@ class Parser {
         }
 
         fun parseUrlParameter(url: String): Pair<String, Map<String, String>?> {
-            val urls = url.split("?")
+            val urls = url.split("?", limit = 2)
             if (urls.size == 2) {
-                val strs = urls[1].split("&")
-                val maps = if (strs.size > 1) {
-                    parseNameValue(strs[0])?.let {
-                        mapOf(it)
+                val params = HashMap<String, String>()
+                for (part in urls[1].split("&")) {
+                    parseNameValue(part)?.let {
+                        params[it.first] = Uri.decode(it.second)
                     }
-                } else {
-                    val params = HashMap<String, String>()
-                    for (p in strs) {
-                        parseNameValue(p)?.let {
-                            params.put(it.first, it.second)
-                        }
-                    }
-                    params
                 }
-                return Uri.decode(urls[0]) to maps
+                return Uri.decode(urls[0]) to params.takeIf { it.isNotEmpty() }
             }
-            return url to null
+            return Uri.decode(urls[0]) to null
         }
 
         fun parseNameValue(value: String, sep: String = "="): Pair<String, String>? {

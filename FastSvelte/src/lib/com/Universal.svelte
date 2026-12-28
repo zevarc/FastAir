@@ -5,7 +5,7 @@
 	import File from '$lib/com/File.svelte';
 </script>
 
-<a href="/downloads{record.path}" download={record.name}>
+<a href="/downloads?path={encodeURIComponent(record.path)}" download={record.name}>
 	<div>
 		<svelte:component this={data}/>
 	</div>

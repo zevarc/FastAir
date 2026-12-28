@@ -5,15 +5,14 @@ import com.mob.lee.fastair.io.http.*
 import com.mob.lee.fastair.io.socket.Writer
 import com.mob.lee.fastair.model.Record
 import com.mob.lee.fastair.repository.StorageDataSource
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.toList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.channels.SocketChannel
 
-class CategoryHandler(val scope: CoroutineScope, val context: Context?):Handler {
+class CategoryHandler(val context: Context?):Handler {
     var category=-1
     val datasource by lazy {
         StorageDataSource()
@@ -26,8 +25,9 @@ class CategoryHandler(val scope: CoroutineScope, val context: Context?):Handler 
     }
 
     override suspend fun handle(request: Request, channel: SocketChannel): Writer {
-        val categories = datasource.fetch(context, scope,category)
-        val all=categories.toList()
+        val all = withContext(Dispatchers.IO) {
+            datasource.load(context, category)
+        }
         val array = JSONArray()
         all.forEach { array.put(it.dump()) }
         return JsonResponse.json(array)

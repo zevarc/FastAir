@@ -19,9 +19,39 @@ import java.io.File
 class Decoder {
     companion object{
         const val TAG="Decoder"
-        fun decode(context: Context?,path: String,size:Size):Bitmap? {
-            context?:return null
-            return decodeType(context,path, size)
+        fun decode(context: Context?, path: String, label: String = path, size: Size): Bitmap? {
+            context ?: return null
+            if (path.startsWith("content://")) {
+                return decodeContent(context, Uri.parse(path), label, size)
+                    ?: TextDrawable.build(label.substringAfterLast('/'), size.width, size.height)
+            }
+            return decodeType(context, path, size)
+        }
+
+        private fun decodeContent(context: Context, uri: Uri, label: String, size: Size): Bitmap? {
+            val resolver = context.contentResolver
+            val type = try { resolver.getType(uri) } catch (e: Exception) { null }.orEmpty()
+            return try {
+                when {
+                    type.startsWith("image/") -> decodeContentImage(context, uri, size)
+                    type.startsWith("video/") && Build.VERSION.SDK_INT >= 29 ->
+                        resolver.loadThumbnail(uri, size, null)
+                    type.startsWith("video/") -> decodeContentImage(context, uri, size)
+                    else -> null
+                }
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        private fun decodeContentImage(context: Context, uri: Uri, size: Size): Bitmap? {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val source = Size(bounds.outWidth, bounds.outHeight)
+            val sample = sample(source, size)
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         }
 
         fun decodeType(context: Context,path: String, size: Size): Bitmap? {

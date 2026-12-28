@@ -1,57 +1,42 @@
 package com.mob.lee.fastair.model
 
+import android.content.ContentUris
 import android.database.Cursor
 import android.net.Uri
-import android.os.Build
 import android.provider.MediaStore
 
 abstract class Category {
-    abstract val title:Int
+    abstract val title: Int
 
-    /**
-     * 查找的Uri路径，默认为外部存储
-     */
-    open fun uri() : Uri {
-        return MediaStore.Files.getContentUri(if(Build.VERSION.SDK_INT>=29) MediaStore.VOLUME_EXTERNAL else "external")
-    }
+    open fun uri(): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
 
-    /**
-     * 查找字段
-     */
-    open fun columns() : Array<String> {
-        return arrayOf(
-                /*id*/
-                MediaStore.MediaColumns._ID,
-                /*大小*/
-                MediaStore.MediaColumns.SIZE,
-                /*修改日期*/
-                MediaStore.MediaColumns.DATE_MODIFIED,
-                /*路径*/
-                MediaStore.MediaColumns.DATA)
-    }
+    open fun columns(): Array<String> = arrayOf(
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.DATE_MODIFIED,
+        MediaStore.MediaColumns.DISPLAY_NAME
+    )
 
-    /**
-     * 条件
-     */
-    open fun select() : String? {
-        return null
-    }
+    open fun select(): String? = null
 
-    /**
-     * 条件取值
-     */
-    open fun value() : Array<String>? {
-        return null
-    }
+    open fun value(): Array<String>? = null
 
-    /**
-     * 组装
-     */
-    open fun read(cursor : Cursor) : Record {
+    open fun read(cursor: Cursor): Record {
+        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+        val modified = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED))
+        val nameIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+        val displayName = if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
+            cursor.getString(nameIndex)
+        } else {
+            null
+        }
         return Record(
-                cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)),
-                cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)),
-                cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED))*1000,
-                cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)))
+            id,
+            cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)),
+            if (modified > 0L) modified * 1000L else System.currentTimeMillis(),
+            ContentUris.withAppendedId(uri(), id).toString(),
+            Record.STATE_ORIGIN,
+            displayName = displayName
+        )
     }
 }

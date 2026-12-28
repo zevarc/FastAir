@@ -30,6 +30,10 @@ class ChatFragment : ConnectFragment() {
     override val layout: Int = R.layout.fragment_chat
 
     override fun setting() {
+        if (!ensureSessionStarted()) {
+            navigation(R.id.discoverFragment)
+            return
+        }
         title(R.string.chat)
 
         mAdapter = MessageAdapter()
@@ -61,13 +65,19 @@ class ChatFragment : ConnectFragment() {
             val message = Message(s)
             mAdapter.add(message)
             chatContent?.smoothScrollToPosition(mAdapter.getItemCount())
-            mService?.write(s)
+            val service = mService
+            if (null == service) {
+                mParent?.errorToast(R.string.send_failed)
+            } else {
+                service.write(s) { ok ->
+                    if (!ok) {
+                        mParent?.errorToast(R.string.send_failed)
+                    }
+                }
+            }
         }
 
         val intent = Intent(context, MessageService::class.java)
-        arguments?.let {
-            intent.putExtras(it)
-        }
         mConnect = object : ServiceConnection {
             override fun onServiceDisconnected(name: ComponentName?) {
             }
@@ -92,9 +102,11 @@ class ChatFragment : ConnectFragment() {
 
     override fun onDestroy() {
         super.onDestroy()
-        mParent?.stopService(Intent(context, MessageService::class.java))
+        mService?.mMessageListener = null
+        mService = null
         mConnect?.let {
             context?.unbindService(it)
         }
+        mConnect = null
     }
 }

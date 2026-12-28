@@ -17,9 +17,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.mob.lee.fastair.R
 import com.mob.lee.fastair.adapter.DeviceAdapter
 import com.mob.lee.fastair.base.AppFragment
+import com.mob.lee.fastair.base.ConnectionCoordinator
 import com.mob.lee.fastair.p2p.failedReason
-import com.mob.lee.fastair.service.FileService
-import com.mob.lee.fastair.service.MessageService
 import com.mob.lee.fastair.utils.dialog
 import com.mob.lee.fastair.utils.errorToast
 import com.mob.lee.fastair.viewmodel.DeviceViewModel
@@ -168,8 +167,12 @@ class DiscoverFragment : AppFragment() {
         // Start the peer services while this fragment is still attached; leaving
         // the screen first detaches it and makes requireContext() throw.
         val context = requireContext()
-        viewModel.startService(context, MessageService::class.java)
-        viewModel.startService(context, FileService::class.java)
+        val spec = viewModel.sessionSpec()
+        if (null == spec) {
+            context.errorToast(R.string.disconnected)
+            return
+        }
+        ConnectionCoordinator.onGroupFormed(context, spec)
 
         val needToTarget = arguments?.containsKey("target") ?: false
         if (needToTarget) {

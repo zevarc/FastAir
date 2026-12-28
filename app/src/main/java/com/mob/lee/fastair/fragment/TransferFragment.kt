@@ -22,6 +22,7 @@ import com.mob.lee.fastair.viewmodel.TransferViewModel
 class TransferFragment : ConnectFragment(), ProgressListener {
     override val layout: Int = R.layout.fragment_recyclerview
     private var mConntect: ServiceConnection? = null
+    private var mService: FileService? = null
     private lateinit var mAdapter: RecordAdapter
     val mViewModel by lazy {
         viewModel<TransferViewModel>()
@@ -33,11 +34,31 @@ class TransferFragment : ConnectFragment(), ProgressListener {
     }
 
     override fun setting() {
+        if (!ensureSessionStarted()) {
+            navigation(R.id.discoverFragment)
+            return
+        }
         title(R.string.file_transfer)
 
-        mAdapter = RecordAdapter {
-            mViewModel.rename(requireContext(), it)
-        }
+        mAdapter = RecordAdapter(
+            action = { mViewModel.rename(requireContext(), it) },
+            onCancel = { record ->
+                val service = mService
+                if (null == service) {
+                    mParent?.errorToast(R.string.disconnected)
+                } else {
+                    service.cancel(record.id)
+                }
+            },
+            onRetry = { record ->
+                val service = mService
+                if (null == service) {
+                    mParent?.errorToast(R.string.disconnected)
+                } else {
+                    service.retry(record.id)
+                }
+            }
+        )
         view<RecyclerView>(R.id.rv_recyclerview)?.apply {
             layoutManager = LinearLayoutManager(context)
             adapter = mAdapter
@@ -60,6 +81,7 @@ class TransferFragment : ConnectFragment(), ProgressListener {
                 override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
                     val binder = service as BinderImpl?
                     val fileService = binder?.mService as FileService?
+                    mService = fileService
                     fileService?.mListener = this@TransferFragment
                 }
             }
@@ -69,6 +91,8 @@ class TransferFragment : ConnectFragment(), ProgressListener {
 
     override fun onStop() {
         super.onStop()
+        mService?.mListener = null
+        mService = null
         try {
             mConntect?.let {
                 mParent?.unbindService(it)

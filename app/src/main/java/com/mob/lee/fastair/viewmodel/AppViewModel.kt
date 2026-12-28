@@ -3,13 +3,9 @@ package com.mob.lee.fastair.viewmodel
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import android.provider.Settings
-import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.*
@@ -26,9 +22,9 @@ import kotlinx.coroutines.launch
 open class AppViewModel : ViewModel() {
     val stateLiveData = DataLoad<Any?>()
     var mPermission: ActivityResultLauncher<String>? = null
-    var mActivityResult: ActivityResultLauncher<Intent>? = null
+    private var mPermissions: ActivityResultLauncher<Array<String>>? = null
     var mPermissionData = MutableLiveData<Boolean>()
-    var mActivityResultData = MutableLiveData<ActivityResult?>()
+    private val mPermissionsData = MutableLiveData<Map<String, Boolean>>()
 
     fun <D> async(
         liveData: MutableLiveData<D>? = null,
@@ -100,30 +96,39 @@ open class AppViewModel : ViewModel() {
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
-    fun withStoragePermissionROrHigher(
+    /**
+     * 批量申请权限，由调用方根据返回的授权结果判断是否满足业务条件
+     * （例如 Android 14 部分照片授权）。
+     */
+    fun withPermissions(
         fragment: AppFragment,
-        permission: String,
-        action: (hasPermission: Boolean) -> Unit
+        permissions: Array<String>,
+        isGranted: (Map<String, Boolean>) -> Boolean,
+        action: (Boolean) -> Unit
     ) {
-        if (Environment.isExternalStorageManager()) {
+        if (permissions.isEmpty()) {
             action(true)
-        } else if (null == mActivityResult) {
-            throw IllegalArgumentException("ActivityResult launcher is null,you should call registerActivityResult first")
-        } else {
-            if (fragment.shouldShowRequestPermissionRationale(permission)) {
-                //TODO
-            }
-
-            val live = mActivityResultData.distinctUntilChanged()
-            live.observe(fragment, object : Observer<ActivityResult?> {
-                override fun onChanged(result: ActivityResult?) {
-                    live.removeObserver(this)
-                    action(Environment.isExternalStorageManager())
-                }
-            })
-            mActivityResult?.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            return
         }
+        val current = permissions.associateWith { permission ->
+            PackageManager.PERMISSION_GRANTED == ContextCompat.checkSelfPermission(
+                fragment.requireContext(),
+                permission
+            )
+        }
+        if (isGranted(current)) {
+            action(true)
+            return
+        }
+        val launcher = mPermissions
+            ?: throw IllegalArgumentException("Permission launcher is null,you should call registerPermissions first")
+        val live = mPermissionsData
+        val observer = Observer<Map<String, Boolean>> { result ->
+            live.removeObservers(fragment)
+            action(isGranted(result))
+        }
+        live.observe(fragment, observer)
+        launcher.launch(permissions)
     }
 
     fun <D> watchState(fragment: Fragment, rv: RecyclerView?, contentAdapter: AppListAdapter<D>) {
@@ -168,14 +173,15 @@ open class AppViewModel : ViewModel() {
         registerObserver(fragment, mPermission)
     }
 
-    fun registerActivityResult(fragment: Fragment) {
-        mActivityResult?.let { return }
-        val permission = ActivityResultContracts.StartActivityForResult()
-        mActivityResult = fragment.registerForActivityResult(permission) {
-            mActivityResultData.value = it
+    fun registerPermissions(fragment: Fragment) {
+        mPermissions?.let { return }
+        val launcher = fragment.registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) {
+            mPermissionsData.value = it
         }
-
-        registerObserver(fragment, mActivityResult)
+        mPermissions = launcher
+        registerObserver(fragment, launcher)
     }
 
     private inline fun <reified T> registerObserver(

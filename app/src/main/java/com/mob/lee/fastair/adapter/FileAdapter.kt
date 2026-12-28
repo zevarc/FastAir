@@ -21,7 +21,7 @@ class FileAdapter(val action: (Record)->Unit) : AppListAdapter<Record>(R.layout.
         holder.text(R.id.item_file_name, record.name)
         holder.text(R.id.item_file_extra, record.date.formatDate() + "\t\t" + record.size.formatSize(holder.itemView.context))
         val iconView = holder.view<ImageView>(R.id.item_file_icon)
-        DisplayManager.show(iconView,record.path)
+        DisplayManager.show(iconView, record.path, record.name)
 
         holder.itemView.setOnClickListener {
            action(record)

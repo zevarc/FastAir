@@ -11,7 +11,7 @@
 </script>
 <header>
 	<div class="corner">
-		<a href="/"><img src="favicon.png" alt="快传" /></a>
+		<a href="/"><img src="favicon.webp" alt="快传" /></a>
 		<h3>体验飞起来的速度</h3>
 		{#if show}
 			<a href="/upload">

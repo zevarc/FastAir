@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.lifecycle.MutableLiveData
 import com.mob.lee.fastair.R
+import com.mob.lee.fastair.base.Ports
 import com.mob.lee.fastair.base.WifiLocks
 import com.mob.lee.fastair.io.http.Http
 import com.mob.lee.fastair.io.socket.ConnectListener
@@ -32,7 +33,7 @@ class HostService() : Service(), CoroutineScope {
     companion object {
         const val PORT = "port"
         const val RESTART = "restart"
-        const val DEFAULT_PORT = 9527
+        const val DEFAULT_PORT = Ports.HTTP
         const val TAG = "HostService"
         fun start(context: Context?, port: Int = DEFAULT_PORT,restart:Boolean=false) {
             val intent = Intent(context, HostService::class.java)
@@ -84,9 +85,9 @@ class HostService() : Service(), CoroutineScope {
         mHost!!.startLoop(InetSocketAddress(port))
         mHost!!.run {
             addHandler(HomeHandler(this@HostService))
-            addHandler(CategoryHandler(mScope,this@HostService))
+            addHandler(CategoryHandler(this@HostService))
             addHandler(ImageHandler(this@HostService))
-            addHandler(DownloadHandler())
+            addHandler(DownloadHandler(this@HostService))
             addHandler(ChatHandler(this@HostService))
             addHandler(UploadHandler(this@HostService))
         }

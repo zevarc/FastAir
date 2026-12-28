@@ -5,4 +5,8 @@ class StringWriter(val value: String) : Writer {
     override fun hasNext() = writed
 
     override fun next(): ProtocolByte = ProtocolByte.string(value).apply { writed = false }
+
+    override fun cancel(cause: Exception) {
+        writed = false
+    }
 }

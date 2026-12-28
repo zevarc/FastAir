@@ -14,6 +14,8 @@ enum class ConnectionState {
     CONNECTED,
     /** The peer went away and another attempt is pending or in flight. */
     RECONNECTING,
+    /** 建立失败（如监听端口占用、无可用连接）且可重试/重建。 */
+    FAILED,
     /** Shut down for good by [SocketService.close]. Terminal. */
     CLOSED
 }

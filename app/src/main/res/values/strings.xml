@@ -49,6 +49,7 @@
     <string name="select_nothing">No files selected yet, not sure what to delete</string>
     <string name="discover_error">Either Wi-Fi is turned off or the device does not support connections via Wi-Fi Direct</string>
     <string name="disconnected">Connection failed</string>
+    <string name="connection_incompatible">Connection incompatible, please update both devices</string>
     <string name="disconnect_info">The device is connected, if you disconnect, you will need to reconnect again to be able to transfer files and chat</string>
     <string name="discover_help">1. App needs to connect to the nearly devices in order to work. Please make sure the device you want to connect to has the App opened and running \n2. When the phone icon and name appear in the App, click it in order to complete the pairing \n3 If you need to close the connection, click the disconnect button in the menu on the home screen</string>
     <string name="detect_unfinished_task">You have some unsent files, do you want to start sending them again?</string>
@@ -61,6 +62,8 @@
     <string name="copy_content">Copy to clipboard</string>
     <string name="turn_on">Turn on</string>
     <string name="retry">Try again</string>
+    <string name="retry_queued">Transfer added to retry queue</string>
+    <string name="retry_unavailable">This record cannot be retried</string>
     <string name="cancel">Cancel</string>
     <string name="loading">Loading&#8230;</string>
     <string name="toggle_open">open</string>
@@ -131,4 +134,8 @@
     <string name="wechat" translatable="false">微信支付</string>
 
     <string name="dropbehavior" translatable="false">com.mob.lee.fastair.view.TranslationBehavior</string>
+    <string name="pick_file">Choose files</string>
+    <string name="default_download_dir">Downloads/FastAir (default)</string>
+    <string name="category_file">Other files</string>
+    <string name="pick_file_hint">Choose documents, archives, APKs or any other files to send</string>
 </resources>
